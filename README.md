@@ -1,0 +1,101 @@
+# Edge AI Security Camera
+
+Rust + on-device AI for **intruder**, **package theft**, **fall**, and **abnormal activity** detection. Runs fully **local** on Raspberry Pi or Jetson Nano — no cloud upload required.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  Cam[Camera V4L2 / GStreamer / Mock] --> Frame[RGB frames]
+  Frame --> Motion[Motion estimator]
+  Frame --> Infer[ONNX YOLO or heuristic]
+  Infer --> Scene[Scene engine]
+  Motion --> Scene
+  Scene --> Alerts[JSON log + snapshots]
+  Scene --> API[Local HTTP /events]
+```
+
+| Crate | Role |
+|-------|------|
+| `edge-camera` | Main daemon + local alert API |
+| `edge-capture` | V4L2, Jetson GStreamer, or mock camera |
+| `edge-infer` | ONNX Runtime (optional) + dev heuristic detector |
+| `edge-detect` | Intruder, package theft, fall, abnormal logic |
+| `edge-core` | Config, types, geometry |
+
+## Quick start (dev / Windows / macOS)
+
+1. [Install Rust](https://rustup.rs/).
+2. Copy config: `cp config.example.toml config.toml`
+3. Run with synthetic camera (no hardware):
+
+```bash
+cargo run -p edge-camera --features mock
+```
+
+4. In another terminal:
+
+```bash
+curl http://127.0.0.1:8765/health
+curl http://127.0.0.1:8765/events
+```
+
+Alerts append to `data/events.jsonl` and JPEG snapshots land in `data/snapshots/`.
+
+## Raspberry Pi
+
+```bash
+rustup target add aarch64-unknown-linux-gnu   # or armv7 as appropriate
+cp config.example.toml config.toml
+# Place YOLOv8n ONNX — see models/README.md
+cargo build --release -p edge-camera --features rpi
+./target/release/edge-camera --config config.toml
+```
+
+- USB camera: set `[camera] device = "/dev/video0"`.
+- Enable ONNX: `--features rpi` (includes `v4l2` + `onnx`).
+- Tune `[zones].intruder_polygon` for your porch/door region (normalized 0–1 coordinates).
+
+## Jetson Nano
+
+```bash
+cargo build --release -p edge-camera --features jetson
+export EDGE_CAMERA_GST_PIPELINE="nvarguscamerasrc ! nvvidconv ! video/x-raw,width=640,height=480 ! videoconvert ! video/x-raw,format=RGB ! fdsink fd=1"
+./target/release/edge-camera
+```
+
+Use TensorRT / CUDA execution providers in ONNX Runtime on Jetson for best FPS (configure ORT env vars for your JetPack version).
+
+## Detection behavior
+
+- **Intruder** — COCO `person` inside configured polygon above confidence threshold.
+- **Package theft** — package-class object stationary, person approaches, object vanishes within window.
+- **Fall** — person was upright (tall bbox), then bbox becomes wide/horizontal for several frames.
+- **Abnormal activity** — loitering in zone or motion spike vs rolling baseline.
+
+All processing stays on the device. The HTTP server binds to `127.0.0.1` by default; change `alerts.listen_addr` only on trusted LANs.
+
+## Configuration
+
+See `config.example.toml` for camera, model path, zones, per-detector thresholds, and alert paths.
+
+## systemd (Pi)
+
+```ini
+[Unit]
+Description=Edge AI Security Camera
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/edge-camera
+ExecStart=/opt/edge-camera/edge-camera --config /opt/edge-camera/config.toml
+Restart=on-failure
+Environment=RUST_LOG=info
+
+[Install]
+WantedBy=multi-user.target
+```
+
+## License
+
+MIT

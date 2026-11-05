@@ -1,0 +1,22 @@
+[package]
+name = "edge-capture"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = []
+mock = []
+v4l2 = ["dep:nix"]
+jetson-gst = []
+
+[dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+edge-core = { path = "../edge-core" }
+tokio.workspace = true
+tracing.workspace = true
+nix = { version = "0.29", optional = true, features = ["ioctl"] }
+
+[dev-dependencies]
+tokio.workspace = true

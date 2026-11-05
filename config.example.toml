@@ -1,0 +1,62 @@
+[camera]
+# v4l2 device path on Linux (Pi USB cam: /dev/video0)
+device = "/dev/video0"
+width = 640
+height = 480
+fps = 15
+
+[inference]
+# Path to ONNX model (YOLOv8n recommended). Download separately — see models/README.md
+model_path = "models/yolov8n.onnx"
+input_width = 640
+input_height = 640
+confidence_threshold = 0.45
+# COCO class ids: 0=person, 24=backpack, 26=handbag, 28=suitcase (used for packages)
+person_class_id = 0
+package_class_ids = [24, 26, 28, 39, 41, 63, 64, 65, 66, 67]
+
+[zones]
+# Normalized polygon [x,y] in 0..1 (clockwise). Empty = full frame is monitored.
+# Example: front porch rectangle
+intruder_polygon = [[0.1, 0.2], [0.9, 0.2], [0.9, 0.95], [0.1, 0.95]]
+
+[detectors.intruder]
+enabled = true
+# Require a person detection inside the zone (not motion-only)
+min_confidence = 0.5
+
+[detectors.package_theft]
+enabled = true
+# Seconds a package must be stationary before we track it
+settle_seconds = 8.0
+# Alert if package disappears within this window after a person was nearby
+theft_window_seconds = 30.0
+person_proximity_norm = 0.15
+
+[detectors.fall]
+enabled = true
+# width/height: upright person is below ~0.55; horizontal posture is above ~1.0
+upright_aspect_max = 0.55
+fallen_aspect_min = 1.0
+confirm_frames = 5
+
+[detectors.abnormal]
+enabled = true
+# Loitering: person in zone longer than this (seconds)
+loiter_seconds = 120.0
+# Motion energy spike vs rolling baseline
+motion_spike_multiplier = 4.0
+
+[alerts]
+# Local-only HTTP API for events (no cloud)
+listen_addr = "127.0.0.1:8765"
+# Append JSON lines to this file
+event_log_path = "data/events.jsonl"
+# Optional: ring buffer of alert snapshots (JPEG)
+snapshot_dir = "data/snapshots"
+
+[schedule]
+# Optional quiet hours (24h local). Intruder alerts still fire; abnormal loitering uses stricter mode off-hours.
+enabled = false
+quiet_start = "23:00"
+quiet_end = "06:00"

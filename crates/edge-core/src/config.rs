@@ -1,0 +1,129 @@
+use std::path::Path;
+
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppConfig {
+    pub camera: CameraConfig,
+    pub inference: InferenceConfig,
+    pub zones: ZonesConfig,
+    pub detectors: DetectorsConfig,
+    pub alerts: AlertsConfig,
+    #[serde(default)]
+    pub schedule: ScheduleConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CameraConfig {
+    pub device: String,
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InferenceConfig {
+    pub model_path: String,
+    pub input_width: u32,
+    pub input_height: u32,
+    pub confidence_threshold: f32,
+    pub person_class_id: u32,
+    #[serde(default = "default_package_classes")]
+    pub package_class_ids: Vec<u32>,
+}
+
+fn default_package_classes() -> Vec<u32> {
+    vec![24, 26, 28]
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ZonesConfig {
+    #[serde(default)]
+    pub intruder_polygon: Vec<[f32; 2]>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DetectorsConfig {
+    pub intruder: IntruderDetectorConfig,
+    pub package_theft: PackageTheftConfig,
+    pub fall: FallDetectorConfig,
+    pub abnormal: AbnormalDetectorConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IntruderDetectorConfig {
+    pub enabled: bool,
+    pub min_confidence: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PackageTheftConfig {
+    pub enabled: bool,
+    pub settle_seconds: f32,
+    pub theft_window_seconds: f32,
+    pub person_proximity_norm: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FallDetectorConfig {
+    pub enabled: bool,
+    pub upright_aspect_max: f32,
+    pub fallen_aspect_min: f32,
+    pub confirm_frames: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AbnormalDetectorConfig {
+    pub enabled: bool,
+    pub loiter_seconds: f32,
+    pub motion_spike_multiplier: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AlertsConfig {
+    pub listen_addr: String,
+    pub event_log_path: String,
+    pub snapshot_dir: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ScheduleConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_quiet_start")]
+    pub quiet_start: String,
+    #[serde(default = "default_quiet_end")]
+    pub quiet_end: String,
+}
+
+fn default_quiet_start() -> String {
+    "23:00".into()
+}
+
+fn default_quiet_end() -> String {
+    "06:00".into()
+}
+
+impl AppConfig {
+    pub fn load(path: impl AsRef<Path>) -> Result<Self> {
+        let text = std::fs::read_to_string(path.as_ref())
+            .with_context(|| format!("read config {}", path.as_ref().display()))?;
+        let cfg: AppConfig = toml::from_str(&text).context("parse config TOML")?;
+        Ok(cfg)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_example_config() {
+        let root = env!("CARGO_MANIFEST_DIR");
+        let path = format!("{root}/../../config.example.toml");
+        let cfg = AppConfig::load(&path).expect("example config");
+        assert_eq!(cfg.camera.width, 640);
+        assert!(cfg.detectors.intruder.enabled);
+    }
+}
