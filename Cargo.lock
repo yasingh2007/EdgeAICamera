@@ -473,6 +473,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "edge-core",
+ "image",
  "nix",
  "tokio",
  "tracing",

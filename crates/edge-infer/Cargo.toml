@@ -7,6 +7,8 @@ license.workspace = true
 [features]
 default = []
 onnx = ["dep:ort", "dep:ndarray"]
+onnx-cuda = ["onnx", "ort/cuda"]
+onnx-tensorrt = ["onnx", "ort/cuda", "ort/tensorrt"]
 
 [dependencies]
 anyhow.workspace = true

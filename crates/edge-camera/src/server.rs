@@ -5,12 +5,28 @@ use edge_core::AlertEvent;
 use tokio::sync::RwLock;
 use tracing::info;
 
-pub fn spawn(listen: String, recent: Arc<RwLock<Vec<AlertEvent>>>) {
+use crate::metrics::PipelineMetrics;
+
+pub fn spawn(
+    listen: String,
+    recent: Arc<RwLock<Vec<AlertEvent>>>,
+    metrics: Arc<PipelineMetrics>,
+) {
     tokio::spawn(async move {
         let app = Router::new()
             .route(
                 "/health",
                 get(|| async { Json(serde_json::json!({ "status": "ok" })) }),
+            )
+            .route(
+                "/metrics",
+                get({
+                    let metrics = metrics.clone();
+                    move || {
+                        let metrics = metrics.clone();
+                        async move { Json(metrics.to_json()) }
+                    }
+                }),
             )
             .route(
                 "/events",

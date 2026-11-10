@@ -12,6 +12,8 @@ pub struct AppConfig {
     pub alerts: AlertsConfig,
     #[serde(default)]
     pub schedule: ScheduleConfig,
+    #[serde(default)]
+    pub performance: crate::PerformanceConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -20,6 +22,13 @@ pub struct CameraConfig {
     pub width: u32,
     pub height: u32,
     pub fps: u32,
+    /// `auto` tries MJPEG then RGB24 (lower USB bandwidth on Pi). `mjpeg` | `rgb24`.
+    #[serde(default = "default_pixel_format")]
+    pub pixel_format: String,
+}
+
+fn default_pixel_format() -> String {
+    "auto".into()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -31,6 +40,15 @@ pub struct InferenceConfig {
     pub person_class_id: u32,
     #[serde(default = "default_package_classes")]
     pub package_class_ids: Vec<u32>,
+    /// Ordered list: `tensorrt`, `cuda`, `cpu`, `coreml` (ORT must be built with matching feature).
+    #[serde(default)]
+    pub execution_providers: Vec<String>,
+    #[serde(default)]
+    pub tensorrt_fp16: bool,
+    #[serde(default)]
+    pub tensorrt_int8: bool,
+    #[serde(default)]
+    pub tensorrt_engine_cache_path: Option<String>,
 }
 
 fn default_package_classes() -> Vec<u32> {

@@ -38,9 +38,39 @@ cargo run -p edge-camera --features mock
 ```bash
 curl http://127.0.0.1:8765/health
 curl http://127.0.0.1:8765/events
+curl http://127.0.0.1:8765/metrics
 ```
 
-Alerts append to `data/events.jsonl` and JPEG snapshots land in `data/snapshots/`.
+Alerts append to `data/events.jsonl` and JPEG snapshots land in `data/snapshots/`. Pre-alert frame sequences land in `data/clips/{alert-id}/` when `[performance].ring_buffer_enabled` is true.
+
+## Edge performance
+
+Tuned for Raspberry Pi and Jetson without cloud offload:
+
+| Feature | Config | Effect |
+|--------|--------|--------|
+| **Inference skip** | `[performance].inference_every_n_frames` | YOLO runs every N frames; motion + rules run every frame using cached detections |
+| **Adaptive infer** | `adaptive_inference` + `high_motion_threshold` | Extra inference passes when motion spikes |
+| **FPS cap** | `max_process_fps` | Limits CPU use (e.g. `15` on Pi 4) |
+| **MJPEG capture** | `[camera].pixel_format = "auto"` | V4L2 negotiates MJPEG first, decodes locally |
+| **TensorRT / CUDA** | `[inference].execution_providers` | Jetson: build with `--features jetson`, use `["tensorrt","cuda"]`; optional `tensorrt_fp16` / `tensorrt_engine_cache_path` |
+| **Pre-alert ring** | `ring_buffer_seconds`, `clip_dir` | JPEG ring buffer; on alert, writes `data/clips/{uuid}/*.jpg` |
+
+Jetson example:
+
+```toml
+[inference]
+execution_providers = ["tensorrt", "cuda"]
+tensorrt_fp16 = true
+tensorrt_engine_cache_path = "data/trt_cache"
+
+[performance]
+inference_every_n_frames = 2
+max_process_fps = 20
+ring_buffer_seconds = 10.0
+```
+
+Pi USB camera: keep `inference_every_n_frames` at 3–5 and `pixel_format = "auto"`. Use an INT8 ONNX model for further speed (export/quantize outside this repo; see `models/README.md`).
 
 ## Raspberry Pi
 

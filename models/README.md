@@ -25,7 +25,13 @@ yolo export model=yolov8n.pt format=onnx imgsz=640
 
 - Install JetPack and use ONNX Runtime with CUDA/TensorRT execution providers when available.
 - Build with: `cargo build --release --features jetson`
+- In `config.toml`: `execution_providers = ["tensorrt", "cuda"]`, `tensorrt_fp16 = true`, and optionally `tensorrt_engine_cache_path`.
 - For GStreamer CSI cameras, set `EDGE_CAMERA_GST_PIPELINE` (see README).
+
+## INT8 / smaller models (Pi)
+
+- Export ONNX then quantize with ONNX Runtime tools; point `model_path` at the INT8 file.
+- Pair with `[performance].inference_every_n_frames = 4` or higher on Pi 4.
 
 ## Without a model
 

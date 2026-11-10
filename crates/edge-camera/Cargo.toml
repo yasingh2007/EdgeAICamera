@@ -12,9 +12,10 @@ path = "src/main.rs"
 default = ["mock"]
 mock = ["edge-capture/mock"]
 v4l2 = ["edge-capture/v4l2"]
-jetson = ["edge-capture/jetson-gst", "onnx"]
+jetson = ["edge-capture/jetson-gst", "onnx-tensorrt"]
 rpi = ["v4l2", "onnx"]
 onnx = ["edge-infer/onnx"]
+onnx-tensorrt = ["edge-infer/onnx-tensorrt"]
 
 [dependencies]
 anyhow.workspace = true

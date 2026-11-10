@@ -1,5 +1,4 @@
-//! Minimal V4L2 capture via mmap (Linux only).
-//! Reads MJPEG or converts depending on driver; for production prefer GStreamer on Jetson.
+//! V4L2 mmap capture (Linux). Prefer MJPEG on Pi USB cameras to save bus bandwidth.
 
 use std::fs::{File, OpenOptions};
 use std::io;
@@ -24,6 +23,7 @@ const VIDIOC_STREAMON: c_ulong = 0x40045612;
 const V4L2_BUF_TYPE_VIDEO_CAPTURE: u32 = 1;
 const V4L2_MEMORY_MMAP: u32 = 1;
 const V4L2_PIX_FMT_RGB24: u32 = u32::from_le_bytes(*b"RGB3");
+const V4L2_PIX_FMT_MJPEG: u32 = u32::from_le_bytes(*b"MJPG");
 
 #[repr(C)]
 struct V4l2Capability {
@@ -102,6 +102,7 @@ pub struct V4l2Camera {
     file: File,
     width: u32,
     height: u32,
+    mjpeg: bool,
     maps: Vec<Vec<u8>>,
 }
 
@@ -125,24 +126,14 @@ impl V4l2Camera {
         };
         unsafe { vidioc_querycap(fd, &mut cap)? };
 
-        let mut fmt = V4l2Format {
-            type_: V4L2_BUF_TYPE_VIDEO_CAPTURE,
-            fmt: V4l2PixFormat {
-                width: cfg.width,
-                height: cfg.height,
-                pixelformat: V4L2_PIX_FMT_RGB24,
-                field: 0,
-                bytesperline: 0,
-                sizeimage: 0,
-                colorspace: 0,
-                priv_: 0,
-                flags: 0,
-                ycbcr_enc: 0,
-                quantization: 0,
-                xfer_func: 0,
-            },
-        };
-        unsafe { vidioc_s_fmt(fd, &mut fmt)? };
+        let (fmt, mjpeg) = select_format(fd, cfg)?;
+        tracing::info!(
+            device = %cfg.device,
+            mjpeg,
+            width = fmt.fmt.width,
+            height = fmt.fmt.height,
+            "V4L2 format negotiated"
+        );
 
         let mut req = V4l2RequestBuffers {
             count: 4,
@@ -199,8 +190,61 @@ impl V4l2Camera {
             file,
             width: fmt.fmt.width,
             height: fmt.fmt.height,
+            mjpeg,
             maps,
         })
+    }
+}
+
+fn select_format(fd: i32, cfg: &CameraConfig) -> Result<(V4l2Format, bool)> {
+    let order: Vec<(u32, bool)> = match cfg.pixel_format.to_ascii_lowercase().as_str() {
+        "mjpeg" => vec![(V4L2_PIX_FMT_MJPEG, true)],
+        "rgb24" => vec![(V4L2_PIX_FMT_RGB24, false)],
+        _ => vec![(V4L2_PIX_FMT_MJPEG, true), (V4L2_PIX_FMT_RGB24, false)],
+    };
+    let mut last_err: Option<anyhow::Error> = None;
+    for (fourcc, mjpeg) in order {
+        let mut fmt = V4l2Format {
+            type_: V4L2_BUF_TYPE_VIDEO_CAPTURE,
+            fmt: V4l2PixFormat {
+                width: cfg.width,
+                height: cfg.height,
+                pixelformat: fourcc,
+                field: 0,
+                bytesperline: 0,
+                sizeimage: 0,
+                colorspace: 0,
+                priv_: 0,
+                flags: 0,
+                ycbcr_enc: 0,
+                quantization: 0,
+                xfer_func: 0,
+            },
+        };
+        match unsafe { vidioc_s_fmt(fd, &mut fmt) } {
+            Ok(()) => return Ok((fmt, mjpeg)),
+            Err(e) => last_err = Some(e.into()),
+        }
+    }
+    Err(last_err.unwrap_or_else(|| anyhow::anyhow!("no V4L2 pixel format accepted")))
+}
+
+fn decode_frame(mjpeg: bool, raw: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
+    if mjpeg {
+        let img = image::load_from_memory(raw).context("decode MJPEG frame")?;
+        let rgb = img.to_rgb8();
+        let expected = (width as usize) * (height as usize) * 3;
+        let bytes = rgb.into_raw();
+        if bytes.len() != expected {
+            tracing::warn!(
+                got = bytes.len(),
+                expected,
+                "MJPEG decode size mismatch; using decoded dimensions"
+            );
+        }
+        Ok(bytes)
+    } else {
+        Ok(raw.to_vec())
     }
 }
 
@@ -226,8 +270,15 @@ impl FrameSource for V4l2Camera {
         };
         unsafe { vidioc_dqbuf(fd, &mut buf)? };
         let idx = buf.index as usize;
-        let data = self.maps[idx].clone();
+        let used = buf.bytesused as usize;
+        let slice = &self.maps[idx][..used.min(self.maps[idx].len())];
+        let rgb = decode_frame(self.mjpeg, slice, self.width, self.height)?;
         unsafe { vidioc_qbuf(fd, &mut buf)? };
-        Ok(VideoFrame::from_rgb24(self.width, self.height, now_ms(), data))
+        Ok(VideoFrame::from_rgb24(
+            self.width,
+            self.height,
+            now_ms(),
+            rgb,
+        ))
     }
 }

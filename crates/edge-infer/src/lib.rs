@@ -1,6 +1,8 @@
 mod heuristic;
 #[cfg(feature = "onnx")]
 mod onnx;
+#[cfg(feature = "onnx")]
+mod session;
 
 pub use heuristic::*;
 #[cfg(feature = "onnx")]

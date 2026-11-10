@@ -34,10 +34,7 @@ pub struct OnnxYoloDetector {
 impl OnnxYoloDetector {
     pub fn new(cfg: &InferenceConfig) -> Result<Self> {
         let path = Path::new(&cfg.model_path);
-        let session = ort::Session::builder()?
-            .with_optimization_level(ort::GraphOptimizationLevel::Level3)?
-            .commit_from_file(path)
-            .with_context(|| format!("load ONNX {}", path.display()))?;
+        let session = crate::session::build_onnx_session(cfg, path)?;
         Ok(Self {
             session,
             input_w: cfg.input_width,

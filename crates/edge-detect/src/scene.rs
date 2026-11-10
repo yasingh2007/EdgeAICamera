@@ -23,17 +23,22 @@ impl SceneEngine {
         }
     }
 
+    pub fn motion_score(&mut self, frame: &VideoFrame) -> f32 {
+        self.motion.score(&frame.data)
+    }
+
     pub fn analyze_frame(
         &mut self,
         cfg: &AppConfig,
         frame: &VideoFrame,
         detections: Vec<edge_core::Detection>,
+        motion_score: f32,
     ) -> (FrameAnalysis, Vec<AlertEvent>) {
-        let motion_score = self.motion.score(&frame.data);
         let analysis = FrameAnalysis {
             motion_score,
             detections,
         };
+        let _ = frame;
 
         let mut alerts = Vec::new();
         if let Some(a) = check_intruder(cfg, &analysis) {
