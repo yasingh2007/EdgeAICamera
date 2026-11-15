@@ -67,8 +67,21 @@ loiter_seconds = 120.0
 # Motion energy spike vs rolling baseline
 motion_spike_multiplier = 4.0
 
+[actions]
+# Optional LAN integrations (off by default — no cloud required)
+enabled = false
+webhook_urls = []
+# homeassistant_webhook = "http://homeassistant.local:8123/api/webhook/YOUR_ID"
+# ntfy_server = "http://192.168.1.10:2586"
+# ntfy_topic = "edge-camera"
+mqtt_enabled = false
+mqtt_broker = "127.0.0.1:1883"
+mqtt_topic = "edge-camera/alerts"
+# mqtt_username = "user"
+# mqtt_password = "pass"
+
 [alerts]
-# Local-only HTTP API for events (no cloud)
+# Local-only HTTP API + dashboard (no cloud)
 listen_addr = "127.0.0.1:8765"
 # Append JSON lines to this file
 event_log_path = "data/events.jsonl"

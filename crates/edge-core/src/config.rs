@@ -14,6 +14,8 @@ pub struct AppConfig {
     pub schedule: ScheduleConfig,
     #[serde(default)]
     pub performance: crate::PerformanceConfig,
+    #[serde(default)]
+    pub actions: crate::ActionsConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -129,6 +131,30 @@ impl AppConfig {
             .with_context(|| format!("read config {}", path.as_ref().display()))?;
         let cfg: AppConfig = toml::from_str(&text).context("parse config TOML")?;
         Ok(cfg)
+    }
+
+    pub fn save_intruder_polygon(path: impl AsRef<Path>, polygon: &[[f32; 2]]) -> Result<()> {
+        let path = path.as_ref();
+        let text = std::fs::read_to_string(path)
+            .with_context(|| format!("read {}", path.display()))?;
+        let mut root: toml::Value =
+            toml::from_str(&text).context("parse config for zone update")?;
+        let arr: Vec<toml::Value> = polygon
+            .iter()
+            .map(|[x, y]| {
+                toml::Value::Array(vec![
+                    toml::Value::from(*x as f64),
+                    toml::Value::from(*y as f64),
+                ])
+            })
+            .collect();
+        root["zones"]["intruder_polygon"] = toml::Value::Array(arr);
+        std::fs::write(
+            path,
+            toml::to_string_pretty(&root).context("serialize config")?,
+        )
+        .with_context(|| format!("write {}", path.display()))?;
+        Ok(())
     }
 }
 

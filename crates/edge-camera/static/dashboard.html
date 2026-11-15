@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Edge AI Camera</title>
+  <style>
+    :root { font-family: system-ui, sans-serif; background: #0f1218; color: #e8ecf4; }
+    a { color: #6cb4ff; }
+    body { margin: 0; padding: 1rem 1.25rem 2rem; max-width: 1100px; }
+    header { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: space-between; margin-bottom: 1rem; }
+    h1 { font-size: 1.25rem; margin: 0; }
+    .grid { display: grid; grid-template-columns: 1fr 320px; gap: 1rem; }
+    @media (max-width: 800px) { .grid { grid-template-columns: 1fr; } }
+    .panel { background: #1a2030; border-radius: 8px; padding: 0.75rem; }
+    .live img { width: 100%; border-radius: 6px; background: #000; min-height: 200px; }
+    .events { max-height: 70vh; overflow-y: auto; }
+    .event { border-bottom: 1px solid #2a3348; padding: 0.6rem 0; display: flex; gap: 0.75rem; align-items: flex-start; }
+    .event img { width: 96px; height: 72px; object-fit: cover; border-radius: 4px; background: #000; }
+    .kind { font-size: 0.75rem; text-transform: uppercase; color: #ffb454; }
+    .meta { font-size: 0.8rem; color: #9aa8c2; }
+    .toolbar { display: flex; gap: 0.75rem; font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Edge AI Camera</h1>
+    <nav class="toolbar">
+      <a href="/live" target="_blank">MJPEG stream</a>
+      <a href="/zone-editor">Zone editor</a>
+      <a href="/metrics" target="_blank">Metrics</a>
+    </nav>
+  </header>
+  <div class="grid">
+    <div class="panel live">
+      <h2 style="margin:0 0 0.5rem;font-size:1rem;">Live</h2>
+      <img src="/live" alt="Live stream with detections" />
+      <p class="meta">Overlay uses on-device detections. WebSocket below mirrors boxes without extra bandwidth.</p>
+    </div>
+    <div class="panel">
+      <h2 style="margin:0 0 0.5rem;font-size:1rem;">Recent alerts</h2>
+      <div id="events" class="events">Loading…</div>
+    </div>
+  </div>
+  <div class="panel" style="margin-top:1rem;">
+    <h2 style="margin:0 0 0.5rem;font-size:1rem;">Live metadata (WebSocket)</h2>
+    <pre id="ws-meta" class="meta" style="margin:0;white-space:pre-wrap;">Connecting…</pre>
+  </div>
+  <script>
+    function snapUrl(ev) {
+      if (!ev.snapshot_path) return null;
+      const name = ev.snapshot_path.split(/[/\\]/).pop();
+      return name ? '/snapshots/' + encodeURIComponent(name) : null;
+    }
+    async function refreshEvents() {
+      const r = await fetch('/events');
+      const events = await r.json();
+      const root = document.getElementById('events');
+      if (!events.length) { root.textContent = 'No alerts yet.'; return; }
+      root.innerHTML = events.slice().reverse().map(ev => {
+        const img = snapUrl(ev);
+        return `<article class="event">
+          ${img ? `<img src="${img}" alt="" />` : '<div style="width:96px"></div>'}
+          <div>
+            <div class="kind">${ev.kind}</div>
+            <div>${ev.message}</div>
+            <div class="meta">${ev.timestamp} · ${Math.round(ev.confidence * 100)}%</div>
+          </div>
+        </article>`;
+      }).join('');
+    }
+    refreshEvents();
+    setInterval(refreshEvents, 4000);
+
+    const ws = new WebSocket((location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + location.host + '/live/ws');
+    ws.onmessage = (e) => {
+      document.getElementById('ws-meta').textContent = JSON.stringify(JSON.parse(e.data), null, 2);
+    };
+    ws.onerror = () => { document.getElementById('ws-meta').textContent = 'WebSocket error'; };
+  </script>
+</body>
+</html>

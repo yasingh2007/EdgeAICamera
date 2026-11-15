@@ -41,7 +41,23 @@ curl http://127.0.0.1:8765/events
 curl http://127.0.0.1:8765/metrics
 ```
 
+Open **http://127.0.0.1:8765/** for the local dashboard (live MJPEG, events, thumbnails). Zone editor: **/zone-editor**.
+
 Alerts append to `data/events.jsonl` and JPEG snapshots land in `data/snapshots/`. Pre-alert frame sequences land in `data/clips/{alert-id}/` when `[performance].ring_buffer_enabled` is true.
+
+## Local UX (no cloud)
+
+| URL | Purpose |
+|-----|---------|
+| `/` | Dashboard — live view, recent alerts with snapshot thumbnails |
+| `/live` | MJPEG stream with on-device detection overlays |
+| `/live/ws` | WebSocket JSON: detections, motion, zone polygon |
+| `/live/snapshot` | Single latest overlay frame (for zone editor) |
+| `/zone-editor` | Click polygon corners; saves to `config.toml` |
+| `/snapshots/{uuid}.jpg` | Alert thumbnail |
+| `/api/zones` | GET/POST monitored polygon |
+
+Optional **`[actions]`** (default `enabled = false`): LAN webhooks, Home Assistant incoming webhook, self-hosted ntfy, or MQTT (`cargo build --features mqtt-actions`). No third-party cloud is required.
 
 ## Edge performance
 

@@ -5,7 +5,9 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use edge_core::{AlertEvent, AlertSink, AlertsConfig, VideoFrame};
+use edge_core::{ActionsConfig, AlertEvent, AlertSink, AlertsConfig, VideoFrame};
+
+use crate::actions_sink::ActionsSink;
 use tokio::sync::RwLock;
 use tracing::info;
 use uuid::Uuid;
@@ -15,15 +17,20 @@ pub struct CompositeSink {
 }
 
 impl CompositeSink {
-    pub fn new(cfg: &AlertsConfig, recent: Arc<RwLock<Vec<AlertEvent>>>) -> Result<Self> {
-        Ok(Self {
-            inner: vec![
-                Arc::new(FileLogSink {
-                    path: cfg.event_log_path.clone(),
-                }),
-                Arc::new(RecentEventsSink { recent }),
-            ],
-        })
+    pub fn new(
+        cfg: &AlertsConfig,
+        actions: &ActionsConfig,
+        recent: Arc<RwLock<Vec<AlertEvent>>>,
+    ) -> Result<Self> {
+        let mut inner: Vec<Arc<dyn AlertSink>> = vec![
+            Arc::new(FileLogSink {
+                path: cfg.event_log_path.clone(),
+            }),
+            Arc::new(RecentEventsSink { recent }),
+        ];
+        let action_sink = ActionsSink::new(actions.clone())?;
+        inner.push(action_sink);
+        Ok(Self { inner })
     }
 }
 
