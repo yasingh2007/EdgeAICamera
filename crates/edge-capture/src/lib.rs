@@ -4,6 +4,8 @@ mod source;
 #[cfg(all(target_os = "linux", feature = "v4l2"))]
 mod v4l2;
 
+#[cfg(feature = "mock")]
+pub use mock::MockCamera;
 pub use source::*;
 
 use anyhow::Result;

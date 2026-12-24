@@ -4,7 +4,9 @@ mod live;
 mod metrics;
 mod overlay;
 mod performance;
+mod reload;
 mod ring_buffer;
+mod runtime;
 mod server;
 
 use std::collections::HashMap;
@@ -19,9 +21,10 @@ use edge_core::{encode_jpeg_rgb, AlertKind, AppConfig};
 use edge_detect::SceneEngine;
 use edge_infer::build_detector;
 use live::live_channel;
-use metrics::PipelineMetrics;
 use performance::{FpsLimiter, InferenceScheduler};
+use reload::spawn_reload_listeners;
 use ring_buffer::FrameRingBuffer;
+use runtime::RuntimeHandle;
 use server::{AppState, spawn_with_addr};
 use tokio::sync::RwLock;
 use tracing::{info, warn};
@@ -54,29 +57,31 @@ async fn main() -> anyhow::Result<()> {
         std::fs::create_dir_all(&cfg.performance.clip_dir).ok();
     }
 
-    let metrics = PipelineMetrics::shared();
+    let runtime = Arc::new(RuntimeHandle::new(
+        cfg.clone(),
+        cli.config.clone(),
+        metrics::PipelineMetrics::shared(),
+    ));
     let recent_events: Arc<RwLock<Vec<edge_core::AlertEvent>>> =
         Arc::new(RwLock::new(Vec::new()));
     let sink = Arc::new(alerts::CompositeSink::new(
         &cfg.alerts,
-        &cfg.actions,
+        runtime.actions.clone(),
         recent_events.clone(),
     )?);
 
-    let zones = Arc::new(RwLock::new(cfg.zones.intruder_polygon.clone()));
     let (live_tx, live_rx) = live_channel();
+    let admin_token = cfg.ops.admin_token.clone();
+    let ops = cfg.ops.clone();
 
     let app_state = Arc::new(AppState {
         recent: recent_events.clone(),
-        metrics: metrics.clone(),
         live_rx,
-        snapshot_dir: PathBuf::from(&cfg.alerts.snapshot_dir),
-        zones: zones.clone(),
-        config_path: cli.config.clone(),
-        camera_width: cfg.camera.width,
-        camera_height: cfg.camera.height,
+        runtime: runtime.clone(),
+        admin_token,
     });
     spawn_with_addr(cfg.alerts.listen_addr.clone(), app_state);
+    spawn_reload_listeners(runtime.clone(), ops);
 
     let mut camera = open_camera(&cfg.camera)?;
     let mut detector = build_detector(&cfg.inference)?;
@@ -93,25 +98,28 @@ async fn main() -> anyhow::Result<()> {
     info!(
         addr = %cfg.alerts.listen_addr,
         ui = format!("http://{}/", cfg.alerts.listen_addr),
-        infer_every = cfg.performance.inference_every_n_frames,
-        actions = cfg.actions.enabled,
+        hot_reload = cfg.ops.hot_reload,
         "edge camera running"
     );
 
     let mut last_alert: HashMap<AlertKind, Instant> = HashMap::new();
     const ALERT_COOLDOWN: Duration = Duration::from_secs(8);
     let mut frame_count = 0u64;
-    let mut runtime_cfg = cfg.clone();
 
     loop {
         if cli.max_frames > 0 && frame_count >= cli.max_frames {
             break;
         }
+        let frame_start = Instant::now();
+        let runtime_cfg = runtime.snapshot_config().await;
+        limiter.set_max_fps(runtime_cfg.performance.max_process_fps);
+
         limiter.pace().await;
 
         let frame = camera.next_frame().await?;
         if !frame.validate() {
-            metrics
+            runtime
+                .metrics
                 .dropped_frames
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             warn!("skipped invalid frame buffer");
@@ -120,17 +128,17 @@ async fn main() -> anyhow::Result<()> {
 
         if let Some(ring) = ring.as_mut() {
             ring.push(&frame);
-            metrics.set_ring_len(ring.len());
+            runtime.metrics.set_ring_len(ring.len());
         }
 
-        runtime_cfg.zones.intruder_polygon = zones.read().await.clone();
-
         let motion = scene.motion_score(&frame);
-        let run_infer = scheduler.should_run_inference(&cfg.performance, motion);
+        let run_infer = scheduler.should_run_inference(&runtime_cfg.performance, motion);
         let infer_start = Instant::now();
         let (detections, ran) =
             scheduler.detections(run_infer, || detector.detect(&frame))?;
-        metrics.record_inference(infer_start.elapsed(), ran);
+        runtime
+            .metrics
+            .record_inference(infer_start.elapsed(), ran);
 
         let (_analysis, alert_list) =
             scene.analyze_frame(&runtime_cfg, &frame, detections.clone(), motion);
@@ -151,7 +159,7 @@ async fn main() -> anyhow::Result<()> {
             });
         }
 
-        metrics.record_frame();
+        runtime.metrics.record_frame(frame_start.elapsed());
 
         for mut alert in alert_list {
             let now = Instant::now();
@@ -159,12 +167,15 @@ async fn main() -> anyhow::Result<()> {
                 .get(&alert.kind)
                 .is_some_and(|t| now.duration_since(*t) < ALERT_COOLDOWN)
             {
+                runtime.metrics.record_alert_suppressed();
                 continue;
             }
             last_alert.insert(alert.kind, now);
 
             if let Some(ring) = ring.as_ref() {
-                if let Some(clip) = ring.materialize_clip(&cfg.performance.clip_dir, &alert.id) {
+                if let Some(clip) =
+                    ring.materialize_clip(&runtime_cfg.performance.clip_dir, &alert.id)
+                {
                     alert = alert.with_metadata(serde_json::json!({
                         "pre_alert_clip_dir": clip,
                         "pre_alert_frames": ring.len(),
@@ -173,10 +184,12 @@ async fn main() -> anyhow::Result<()> {
             }
 
             if let Ok(jpeg) = encode_jpeg_rgb(&frame, 85) {
-                let path = alerts::save_snapshot(&cfg.alerts.snapshot_dir, &alert.id, &jpeg);
+                let path =
+                    alerts::save_snapshot(&runtime_cfg.alerts.snapshot_dir, &alert.id, &jpeg);
                 alert = alert.with_snapshot(path);
             }
             sink.emit(alert, Some(&frame)).await;
+            runtime.metrics.record_alert_emitted();
         }
         frame_count += 1;
     }

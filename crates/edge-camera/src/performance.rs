@@ -50,14 +50,21 @@ pub struct FpsLimiter {
 
 impl FpsLimiter {
     pub fn new(max_fps: u32) -> Self {
-        let min_interval = if max_fps > 0 {
+        Self {
+            min_interval: Self::interval_for(max_fps),
+            last_tick: Instant::now(),
+        }
+    }
+
+    pub fn set_max_fps(&mut self, max_fps: u32) {
+        self.min_interval = Self::interval_for(max_fps);
+    }
+
+    fn interval_for(max_fps: u32) -> Option<Duration> {
+        if max_fps > 0 {
             Some(Duration::from_secs_f32(1.0 / max_fps as f32))
         } else {
             None
-        };
-        Self {
-            min_interval,
-            last_tick: Instant::now(),
         }
     }
 

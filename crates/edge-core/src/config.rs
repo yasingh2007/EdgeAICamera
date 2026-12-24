@@ -16,6 +16,8 @@ pub struct AppConfig {
     pub performance: crate::PerformanceConfig,
     #[serde(default)]
     pub actions: crate::ActionsConfig,
+    #[serde(default)]
+    pub ops: crate::OpsConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
