@@ -59,6 +59,29 @@ Alerts append to `data/events.jsonl` and JPEG snapshots land in `data/snapshots/
 
 Optional **`[actions]`** (default `enabled = false`): LAN webhooks, Home Assistant incoming webhook, self-hosted ntfy, or MQTT (`cargo build --features mqtt-actions`). No third-party cloud is required.
 
+## Reliability & ops
+
+| Feature | How |
+|--------|-----|
+| **Metrics** | `GET /metrics` — fps, frame/inference latency, drops, alerts, config reload count |
+| **Hot reload** | `[ops].hot_reload` — SIGHUP (Linux), config file watch, or `POST /admin/reload` |
+| **Tests** | `cargo test --workspace --features mock` |
+| **CI** | GitHub Actions: tests + `aarch64-unknown-linux-gnu` cross-check |
+
+Hot reload updates zones, detectors, performance, actions, and alert paths. **Restart** required to change camera device, ONNX model path, or HTTP listen address.
+
+Linux reload without API:
+
+```bash
+kill -HUP $(pidof edge-camera)
+```
+
+Optional token on reload:
+
+```bash
+curl -X POST http://127.0.0.1:8765/admin/reload -H "X-Edge-Token: change-me"
+```
+
 ## Edge performance
 
 Tuned for Raspberry Pi and Jetson without cloud offload:

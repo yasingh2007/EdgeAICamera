@@ -67,6 +67,12 @@ loiter_seconds = 120.0
 # Motion energy spike vs rolling baseline
 motion_spike_multiplier = 4.0
 
+[ops]
+hot_reload = true
+watch_config = true
+reload_debounce_ms = 500
+# admin_token = "change-me"  # required header X-Edge-Token on POST /admin/reload
+
 [actions]
 # Optional LAN integrations (off by default — no cloud required)
 enabled = false
